@@ -1,0 +1,8 @@
+# Build baseline: Windows 10 1903+ / 11 (.NET Framework 4.8 preinstalled)
+# Toolchain: Python 3.10 + PyInstaller 6.x
+pillow==11.3.0
+tkinterdnd2==0.7.0
+qrcode==8.2
+zxing-cpp==3.2.0.post1
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10

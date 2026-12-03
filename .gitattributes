@@ -1,0 +1,10 @@
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.bat text eol=crlf
+*.ico binary
+*.png binary
+*.jpg binary
+*.apk binary
+*.ipa binary
+*.xapk binary

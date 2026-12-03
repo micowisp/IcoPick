@@ -1,0 +1,1 @@
+IcoPick onefile extraction dir - safe to delete
