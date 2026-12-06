@@ -16,9 +16,9 @@ IcoPick 是一个 Windows 桌面小工具（Python + tkinter，无边框自绘�
 
 ## 功能
 
-- **图标提取**：apk / apks / xapk / apkm（含 adaptive-icon 合成）、ipa（CFBundleIcons）、exe（直接解析 PE RT_GROUP_ICON，失败回退 PrivateExtractIcons）、ico（全帧）
+- **图标提取**：apk / apks / xapk / apkm（含 adaptive-icon 合成与矢量图标栅格化）、ipa（CFBundleIcons，支持 CgBI PNG）、exe / dll（直接解析 PE RT_GROUP_ICON，失败回退 PrivateExtractIcons）、msi（遍历 OLE 复合文档里的 Icon / Binary 流，取内嵌 ico 或带图标的程序）、ico（全帧）
 - **图标转换**：png / jpg / webp / bmp / tif 转 png / ico（ICO 多尺寸 ≤256），支持圆角与尺寸档位
-- **应用信息**：导入 APK / IPA / EXE 后在窗口底部吸附显示包名、版本、SDK、签名等字段，点击复制
+- **应用信息**：导入 APK / IPA / EXE / DLL / MSI 后在窗口底部吸附显示包名、版本、SDK、签名等字段，点击复制
 - **二维码生成**：支持高度自定义生成二维码且支持导出 SVG 格式（尺寸 50~500、纠错级别、边缘空白、背景颜色、透明、中心 Logo，参数即时预览）
 - **二维码识别**：支持导入图片、截屏识别二维码，内容自动复制，链接自动跳转；多码批量
 - **导入方式**：拖拽文件、拖拽网络图片链接、命令行参数、点击选择
@@ -52,8 +52,8 @@ python -m PyInstaller --noconfirm --clean icons.spec
 
 | 目标 | 说明 |
 | --- | --- |
-| `dist/IcoPick-<版本>.exe` | 单文件便携版（当前为 `IcoPick-1.0.exe`），启动约 0.8 s |
-| `dist/IcoPick-Portable-<版本>.zip` | 绿色免安装版压缩包（当前为 `IcoPick-Portable-1.0.zip`），解压后运行 `IcoPick-Portable.exe`，依赖在 `App/` 目录，启动约 0.3 s |
+| `dist/IcoPick-<版本>.exe` | 单文件便携版（当前为 `IcoPick-1.1.exe`），启动约 0.8 s |
+| `dist/IcoPick-Portable-<版本>.zip` | 绿色免安装版压缩包（当前为 `IcoPick-Portable-1.1.zip`），解压后运行 `IcoPick-Portable.exe`，依赖在 `App/` 目录，启动约 0.3 s |
 
 构建完成后 `dist/` 只保留以上两个产物；版本号取自 `app.py` 的 `APP_VERSION`。
 
@@ -78,6 +78,8 @@ python tests/smoke_v24_exe.py    rem 打包版冒烟（需先构建，默认取 
 IcoPick/
 ├── app.py                  # 主程序：界面、交互、二维码面板、截屏选区
 ├── icon_extract.py         # 引擎：图标提取、应用包信息解析、二维码识别
+├── arsc.py                 # resources.arsc 解析：按资源 ID 定位 APK 真实图标
+├── cfb.py                  # OLE 复合文档读取：从 MSI 里取出 Icon / Binary 流
 ├── assets/                 # 程序图标（app.ico / app.png）
 ├── tools/
 │   └── make_icon.py        # 程序图标生成脚本（多尺寸手写 ICO）

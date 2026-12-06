@@ -75,7 +75,7 @@ from icon_extract import (APP_FORMATS_TEXT, IMAGE_FORMATS_TEXT,
                          extract_icon)
 
 APP_NAME = "IcoPick"
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 APP_TITLE = f"{APP_NAME} · 图标提取/生成器 · 二维码识别/生成器"
 MUTEX_NAME = "Local\\IconExtractor_SingleInstance_v6"
 
@@ -203,11 +203,12 @@ IMG_PATTERN = "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.jfif"
 
 FILETYPES = [
     ("所有支持的类型",
-     f"*.apk *.apks *.xapk *.apkm *.ipa *.exe *.ico {IMG_PATTERN}"),
+     f"*.apk *.apks *.xapk *.apkm *.ipa *.exe *.dll *.msi *.ico {IMG_PATTERN}"),
     ("图片", IMG_PATTERN),
     ("安卓应用包", "*.apk *.apks *.xapk *.apkm"),
     ("iOS 应用包", "*.ipa"),
-    ("Windows 程序与图标", "*.exe *.ico"),
+    ("Windows 程序 / 库 / 安装包", "*.exe *.dll *.msi"),
+    ("图标文件", "*.ico"),
     ("全部文件", "*.*"),
 ]
 
@@ -2118,7 +2119,7 @@ class ScreenCaptureQR:
 # 使用说明弹窗
 # --------------------------------------------------------------------------- #
 HELP_FEATURES = [
-    "提取图标：支持提取 apk / ipa / exe 应用格式的图标",
+    "提取图标：支持提取 apk / ipa / exe / dll / msi 应用格式的图标",
     "转换图标：支持转换 png / jpg / bmp / webp / tif 等图片格式为图标",
     "应用信息：导入应用包后在窗口底部吸附显示包名 / 版本 / SDK / 签名等",
     "生成二维码：支持高度自定义生成二维码且支持导出 SVG 格式",
@@ -2329,13 +2330,14 @@ class HelpDialog(PopupBase):
 # 应用包信息面板：吸附在主窗口外侧底部，宽度与主窗口一致（540 逻辑像素）
 # --------------------------------------------------------------------------- #
 class AppInfoBar:
-    """导入 APK / IPA / EXE 后显示；跟随主窗口移动、最小化时同步收起。"""
+    """导入 APK / IPA / EXE / DLL / MSI 后显示；跟随主窗口移动、最小化时同步收起。"""
 
     COLS = 3
 
     def __init__(self, app):
         self.app = app
         self._visible = False
+        self._collapsed = False
         self._pos = None
         self._iconic = False
         self._info = None
@@ -2366,7 +2368,14 @@ class AppInfoBar:
                           x=x, y=px(2), width=px(54), height=px(26))
 
         mini("复制信息", WIN_W - px(130), self._copy_all)
-        mini("收起", WIN_W - px(70), self.hide)
+        mini("收起", WIN_W - px(70), self.collapse)
+
+        # 收起后面板整个消失，左下角状态行的末尾留一个展开入口
+        self.toggle = tk.Label(app.root, text="应用信息 ▸", bg=BG, fg=MUTED,
+                               font=fs(8), anchor="w", cursor="hand2")
+        self.toggle.bind("<Button-1>", lambda e: self.expand())
+        self.toggle.bind("<Enter>", lambda e: self.toggle.configure(fg=ACCENT))
+        self.toggle.bind("<Leave>", lambda e: self.toggle.configure(fg=MUTED))
 
         self.grid = tk.Frame(self.body, bg=BG)
         # 位置变化即时跟随（拖拽零延迟）；定时轮询只兜底最小化状态
@@ -2419,10 +2428,51 @@ class AppInfoBar:
         self.grid.place(x=px(14), y=px(34), width=WIN_W - px(28),
                         height=rows * px(38))
         self._visible = True
+        self._collapsed = False
+        self._sync_toggle()
         self._pos = None
         self.win.deiconify()
         self._ensure_fit()
         self._follow_pos()
+
+    # ---------- 收起 / 展开 ----------
+    def collapse(self):
+        """收起面板，并在主窗口左下角信息末尾露出展开入口。"""
+        if not self._info:
+            self.hide()
+            return
+        self.hide()
+        self._collapsed = True
+        self._sync_toggle()
+        self.app._status("应用信息已收起", STATUS_FG)
+
+    def expand(self):
+        if not self._info:
+            return
+        self.show(self._info)
+        self.app._status("应用信息已展开", STATUS_FG)
+
+    def _sync_toggle(self):
+        """收起态时把展开入口贴在状态行文字末尾；展开态则隐藏它。"""
+        try:
+            if not (self._collapsed and self._info):
+                self.toggle.place_forget()
+                self.app.status.place_configure(width=px(258))
+                return
+            width = px(66)
+            text = self.app.status.cget("text") or ""
+            try:
+                tw = tkfont.Font(font=fs(8)).measure(text)
+            except Exception:
+                tw = 0
+            span = px(258) - width                # 状态行里留给按钮的右端边界
+            x = PREVIEW_X + max(0, min(int(tw) + px(6), span))
+            self.toggle.place(x=x, y=STATUS_Y, width=width, height=px(16))
+            self.toggle.lift()
+            # 状态文字截断到按钮左缘，避免长文案压住按钮
+            self.app.status.place_configure(width=max(px(48), x - PREVIEW_X))
+        except Exception:
+            pass
 
     def _target_pos(self):
         """优先贴在窗口下方；屏幕底部空间不足时翻到上方，始终保证可见。"""
@@ -2496,6 +2546,13 @@ class AppInfoBar:
             self.win.withdraw()
         except Exception:
             pass
+
+    def clear(self):
+        """换成图片 / 二维码等非应用包内容：面板与左下角入口一起清掉。"""
+        self.hide()
+        self._info = None
+        self._collapsed = False
+        self._sync_toggle()
 
     def _copy(self, value):
         try:
@@ -3107,7 +3164,7 @@ class IconExtractorApp:
         self._qr_svg = None
         bar = getattr(self, "_app_info", None)
         if bar is not None:
-            bar.hide()
+            bar.clear()
         self._sync_states()
         self._render_preview()
         self._update_size_info()
@@ -3120,7 +3177,7 @@ class IconExtractorApp:
         self._finish_load(result, os.path.basename(path), stem)
         bar = getattr(self, "_app_info", None)
         if bar is not None:
-            bar.show(info) if info else bar.hide()
+            bar.show(info) if info else bar.clear()
 
     def _on_net_ok(self, url: str, result):
         self.current_path = ""
@@ -3414,7 +3471,7 @@ class IconExtractorApp:
 
         bar = getattr(self, "_app_info", None)
         if bar is not None:
-            bar.hide()
+            bar.clear()
         self.current = IconResult(img, "IMAGE", "生成的二维码", [img])
         self.current_path = ""
         self._save_stem = "qrcode"
@@ -3543,6 +3600,10 @@ class IconExtractorApp:
 
     def _status(self, text: str, color: str = STATUS_FG):
         self.status.configure(text=text, fg=color)
+        # 状态文字变长变短都会挪动左下角「应用信息 ▸」入口，这里跟着重新贴位
+        bar = getattr(self, "_app_info", None)
+        if bar is not None:
+            bar._sync_toggle()
 
 
 # --------------------------------------------------------------------------- #

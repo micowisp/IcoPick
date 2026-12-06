@@ -16,9 +16,9 @@ License: MIT
 
 ## Features
 
-- **Icon extraction**: apk / apks / xapk / apkm (with adaptive-icon compositing), ipa (CFBundleIcons), exe (parses PE RT_GROUP_ICON directly, falls back to PrivateExtractIcons), ico (all frames)
+- **Icon extraction**: apk / apks / xapk / apkm (resolves the manifest's icon resource ID through resources.arsc, so resource-obfuscated packages work too; adaptive-icon compositing and vector drawable rasterising included), ipa (CFBundleIcons, CgBI PNG supported), exe / dll (parses PE RT_GROUP_ICON directly, falls back to PrivateExtractIcons), msi (walks the Icon / Binary streams of the OLE compound file for an embedded ico or a program icon), ico (all frames)
 - **Icon conversion**: png / jpg / webp / bmp / tif to png / ico (multi-size ICO ≤256), with rounded corners and size presets
-- **App info**: after loading an APK / IPA / EXE, a panel docked to the bottom of the window shows package name, version, SDK, signature and other fields; click to copy
+- **App info**: after loading an APK / IPA / EXE / DLL / MSI, a panel docked to the bottom of the window shows package name, version, SDK, signature and other fields; click to copy
 - **QR generation**: highly customizable generation with SVG export (size 50–500, error-correction level, margin, background color, transparency, center logo, live preview)
 - **QR scanning**: import images or capture the screen to scan QR codes; content is copied automatically and links open automatically; batch scanning of multiple codes
 - **Import methods**: drag & drop files, drag & drop image URLs, command-line arguments, file picker
@@ -52,8 +52,8 @@ Or double-click `build.bat`. Outputs:
 
 | Target | Description |
 | --- | --- |
-| `dist/IcoPick-<version>.exe` | Single-file portable build (currently `IcoPick-1.0.exe`), starts in ~0.8 s |
-| `dist/IcoPick-Portable-<version>.zip` | Portable folder build, zipped (currently `IcoPick-Portable-1.0.zip`); unzip and run `IcoPick-Portable.exe`, dependencies live in the `App/` directory, starts in ~0.3 s |
+| `dist/IcoPick-<version>.exe` | Single-file portable build (currently `IcoPick-1.1.exe`), starts in ~0.8 s |
+| `dist/IcoPick-Portable-<version>.zip` | Portable folder build, zipped (currently `IcoPick-Portable-1.1.zip`); unzip and run `IcoPick-Portable.exe`, dependencies live in the `App/` directory, starts in ~0.3 s |
 
 After a build, `dist/` contains only these two artifacts; the version comes from `APP_VERSION` in `app.py`.
 
@@ -78,6 +78,8 @@ The environment variable `ICON_EXTRACT_SCALE=1.5` forces the UI scale (useful wh
 IcoPick/
 ├── app.py                  # main program: UI, interactions, QR panel, screen capture selection
 ├── icon_extract.py         # engine: icon extraction, package info parsing, QR scanning
+├── arsc.py                 # resources.arsc parser: locate the real APK icon by resource ID
+├── cfb.py                  # OLE compound file reader: pull Icon / Binary streams out of MSI
 ├── assets/                 # app icons (app.ico / app.png)
 ├── tools/
 │   └── make_icon.py        # app icon generator (hand-written multi-size ICO)
