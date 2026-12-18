@@ -199,12 +199,13 @@ G_CLOSE = "\ue8bb"      # 关闭
 SIZES = ["原始", "512", "256", "192", "128", "96", "64", "48"]
 CHIP_ROWS = (SIZES[:4], SIZES[4:])
 
-IMG_PATTERN = "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.jfif"
+IMG_PATTERN = "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.jfif *.svg *.svgz"
 
 FILETYPES = [
     ("所有支持的类型",
      f"*.apk *.apks *.xapk *.apkm *.ipa *.exe *.dll *.msi *.ico {IMG_PATTERN}"),
-    ("图片", IMG_PATTERN),
+    ("图片 / 矢量图", IMG_PATTERN),
+    ("SVG 矢量图", "*.svg *.svgz"),
     ("安卓应用包", "*.apk *.apks *.xapk *.apkm"),
     ("iOS 应用包", "*.ipa"),
     ("Windows 程序 / 库 / 安装包", "*.exe *.dll *.msi"),
@@ -226,7 +227,11 @@ def resource_path(rel: str) -> str:
         return p
     # 源码运行时资源在 assets/；打包后 spec 把文件放到包根目录
     alt = os.path.join(base, "assets", rel)
-    return alt if os.path.exists(alt) else p
+    if os.path.exists(alt):
+        return alt
+    # docs/ 位于仓库根目录（py-build 的上一级）
+    parent = os.path.join(os.path.dirname(base), rel)
+    return parent if os.path.exists(parent) else p
 
 
 def win_build() -> int:

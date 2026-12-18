@@ -9,14 +9,27 @@ build/
 dist/
 
 # 测试运行时产物（截图 / 本地 http 服务目录 / 临时导出）
-tests/www/
-tests/*.png
-tests/qr_out.svg
+py-build/tests/www/
+py-build/tests/*.png
+py-build/tests/qr_out.svg
 
-# 测试夹具（tests/make_fixtures.py 生成）
-tests/demo_*.apk
-tests/demo*.ipa
-tests/demo*.xapk
+# 测试夹具（py-build/tests/make_fixtures.py 生成）
+py-build/tests/demo_*.apk
+py-build/tests/demo*.ipa
+py-build/tests/demo*.xapk
 
 # 日志与本地文件
 *.log
+
+# Go 构建产物与本地临时文件
+go-build/bin/
+go-build/*.exe
+go-build/**/*.exe
+go-build/**/*.test
+go-build/**/*.out
+go-build/**/*.tmp
+go-build/**/*.bak
+go-build/**/*.syso
+!go-build/cmd/icopick/rsrc_windows_amd64.syso
+go-build/_scratch/
+go-build/.cache/

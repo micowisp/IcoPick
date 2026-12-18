@@ -67,10 +67,10 @@ a = Analysis(
         ("assets/app.ico", "."),
         ("assets/app.png", "."),
         ("assets/mei.tag", "."),      # 解包目录标记：下次启动可安全清理残留
-        ("docs/收款-微信.png", "docs"),
-        ("docs/收款-支付宝.png", "docs"),
+        (os.path.join(SPECPATH, "..", "docs", "收款-微信.png"), "docs"),
+        (os.path.join(SPECPATH, "..", "docs", "收款-支付宝.png"), "docs"),
     ],
-    hiddenimports=["tkinterdnd2"],
+    hiddenimports=["tkinterdnd2", "svg_extract"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

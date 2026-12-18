@@ -42,9 +42,10 @@ except Exception:                     # pragma: no cover
 
 IMAGE_EXTS = (".png", ".webp", ".jpg", ".jpeg", ".bmp",
               ".tif", ".tiff", ".jfif", ".jpe")
+SVG_EXTS = (".svg", ".svgz")
 
 APP_FORMATS_TEXT = "apk / ipa / exe / dll / msi / ico"
-IMAGE_FORMATS_TEXT = "png / jpg / webp / bmp / tif"
+IMAGE_FORMATS_TEXT = "png / jpg / webp / bmp / tif / svg"
 SUPPORTED_TEXT = APP_FORMATS_TEXT + " / " + IMAGE_FORMATS_TEXT
 
 DENSITY = {"ldpi": 120, "mdpi": 160, "hdpi": 240, "xhdpi": 320, "xxhdpi": 480, "xxxhdpi": 640}
@@ -100,13 +101,30 @@ def detect_kind(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
     try:
         with open(path, "rb") as fh:
-            head = fh.read(8)
+            sniff = fh.read(4096)
+        head = sniff[:8]
     except OSError as exc:
         raise ExtractError(f"文件无法读取：{exc}") from exc
 
     # Windows 侧支持 exe / dll / msi / ico，其余可执行类扩展名直接拒绝
     if ext in BLOCKED_EXT:
         raise ExtractError(f"不支持的格式：{ext}")
+
+    # SVG（含 gzip 压缩的 .svgz）：扩展名优先，其次按内容嗅探（无扩展名也能认）
+    if ext in SVG_EXTS:
+        return "SVG"
+    if head[:2] == b"\x1f\x8b":               # gzip：解出头部再嗅探
+        try:
+            import gzip as _gz
+            sniff = _gz.decompress(sniff)
+        except Exception:
+            pass
+    try:
+        import svg_extract as _svg
+        if _svg.looks_like_svg(sniff):
+            return "SVG"
+    except Exception:
+        pass
 
     if head[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         return "MSI"                       # OLE 复合文档：MSI 安装包
@@ -171,6 +189,9 @@ def extract_icon(path: str) -> IconResult:
         img, variants, src = extract_ico(path)
     elif kind == "MSI":
         img, variants, src = extract_msi(path)
+    elif kind == "SVG":
+        from svg_extract import extract_svg
+        img, variants, src = extract_svg(path)
     elif kind == "IMAGE":
         img, variants, src = extract_image(path)
     else:
@@ -1555,9 +1576,28 @@ def extract_image(path: str):
 
 
 def extract_image_bytes(data: bytes, source_name: str = "网络图片") -> IconResult:
-    """直接解码内存中的图片（网络下载 / 拖拽得到的数据）。"""
+    """直接解码内存中的图片（网络下载 / 拖拽得到的数据），也支持 SVG。"""
     if not data:
         raise ExtractError("图片数据为空")
+    sniff = data[:4096]
+    if sniff[:2] == b"\x1f\x8b":
+        try:
+            import gzip as _gz
+            sniff = _gz.decompress(sniff)
+        except Exception:
+            pass
+    try:
+        import svg_extract as _svg
+        is_svg = _svg.looks_like_svg(sniff)
+    except Exception:
+        is_svg = False
+    if is_svg:
+        try:
+            from svg_extract import extract_svg_bytes
+            img, variants = extract_svg_bytes(data, source_name)
+            return IconResult(img, "SVG", source_name, variants)
+        except Exception as exc:
+            raise ExtractError(f"SVG 渲染失败：{exc}") from exc
     try:
         with Image.open(io.BytesIO(data)) as im:
             im = ImageOps.exif_transpose(im)

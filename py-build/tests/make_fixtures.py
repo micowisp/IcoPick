@@ -92,7 +92,30 @@ def build_ipa(path):
         zf.writestr("Payload/Demo.app/Assets.car", b"\x00" * 128)
 
 
+SVG_SAMPLES = {
+    "demo_rect.svg": ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+                      '<rect x="10" y="10" width="80" height="80" rx="16" fill="#e81123"/>'
+                      '</svg>'),
+    "demo_icon.svg": ('<?xml version="1.0" encoding="UTF-8"?>'
+                      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="192" height="192">'
+                      '<defs><circle id="b" cx="0" cy="0" r="9" fill="currentColor"/></defs>'
+                      '<g transform="translate(12,12)"><use href="#b"/></g>'
+                      '<path d="M12 4 L14 10 L20 12 L14 14 L12 20 L10 14 L4 12 L10 10 Z" fill="#fff"/>'
+                      '</svg>'),
+    "demo_wide.svg": ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">'
+                      '<rect width="200" height="100" fill="#2d7d9a"/>'
+                      '<circle cx="100" cy="50" r="30" fill="#fff"/></svg>'),
+}
+
+
+def build_svg_samples():
+    for name, text in SVG_SAMPLES.items():
+        with open(os.path.join(HERE, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+
 if __name__ == "__main__":
+    build_svg_samples()
     legacy = os.path.join(HERE, "demo_legacy.apk")
     adaptive = os.path.join(HERE, "demo_adaptive.apk")
     xapk = os.path.join(HERE, "demo_bundle.xapk")
@@ -102,4 +125,7 @@ if __name__ == "__main__":
     build_xapk(xapk, legacy)
     build_ipa(ipa)
     for p in (legacy, adaptive, xapk, ipa):
+        print("built", p, os.path.getsize(p), "bytes")
+    for name in SVG_SAMPLES:
+        p = os.path.join(HERE, name)
         print("built", p, os.path.getsize(p), "bytes")
