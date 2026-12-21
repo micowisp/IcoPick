@@ -7,6 +7,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -161,6 +162,7 @@ func purgeHistoryFiles() {
 
 // Main is the GUI entry point.
 func Main() {
+	runtime.LockOSThread()
 	enableDPIAwareness()
 	if !acquireSingleInstance() {
 		activateExistingWindow()
