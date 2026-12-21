@@ -187,10 +187,11 @@ type rgba struct {
 }
 
 func parseSVGColor(value string, defs map[string]*svgNode, depth int) (rgba, bool) {
-	if value == "" || depth > 4 {
+	raw := strings.TrimSpace(value)
+	if raw == "" || depth > 4 {
 		return rgba{}, false
 	}
-	v := strings.ToLower(strings.TrimSpace(value))
+	v := strings.ToLower(raw)
 	if v == "none" || v == "" {
 		return rgba{}, false
 	}
@@ -201,7 +202,7 @@ func parseSVGColor(value string, defs map[string]*svgNode, depth int) (rgba, boo
 		return rgba{0, 0, 0, 0}, true
 	}
 	if strings.HasPrefix(v, "url(") {
-		if m := svgURLRefRe.FindStringSubmatch(v); m != nil && defs != nil && depth < 3 {
+		if m := svgURLRefRe.FindStringSubmatch(raw); m != nil && defs != nil && depth < 3 {
 			if node, ok := defs[m[1]]; ok {
 				var found rgba
 				var walk func(n *svgNode) bool
@@ -345,6 +346,435 @@ func svgProp(el *svgNode, name string, inherited map[string]string) (string, boo
 		return v, ok
 	}
 	return "", false
+}
+
+func svgOwnProp(el *svgNode, name string) (string, bool) {
+	if st := svgStyle(el); st != nil {
+		if v, ok := st[name]; ok {
+			return v, true
+		}
+	}
+	if el.has(name) {
+		return el.get(name), true
+	}
+	return "", false
+}
+
+type svgPaint struct {
+	c    rgba
+	grad *svgGradient
+}
+
+type svgGradCoord struct {
+	v   float64
+	pct bool
+}
+
+type svgStop struct {
+	offset float64
+	c      rgba
+}
+
+type svgGradient struct {
+	radial    bool
+	userSpace bool
+	spread    int
+	transform mat
+	x1, y1    svgGradCoord
+	x2, y2    svgGradCoord
+	cx, cy    svgGradCoord
+	r         svgGradCoord
+	fx, fy    svgGradCoord
+	stops     []svgStop
+}
+
+func (g *svgGradient) firstColor() rgba {
+	if g != nil && len(g.stops) > 0 {
+		return g.stops[0].c
+	}
+	return rgba{}
+}
+
+func parseSVGUnitFloat(s string) (float64, bool) {
+	s = strings.TrimSpace(s)
+	pct := strings.HasSuffix(s, "%")
+	if pct {
+		s = strings.TrimSuffix(s, "%")
+	}
+	f, ok := parseLeadingFloat(s)
+	if !ok {
+		return 0, false
+	}
+	if pct {
+		f /= 100
+	}
+	return f, true
+}
+
+func parseSVGGradCoord(attrs map[string]string, key string) (svgGradCoord, bool) {
+	s, ok := attrs[key]
+	if !ok {
+		return svgGradCoord{}, false
+	}
+	s = strings.TrimSpace(s)
+	pct := strings.HasSuffix(s, "%")
+	if pct {
+		s = strings.TrimSuffix(s, "%")
+	}
+	f, ok := parseLeadingFloat(s)
+	if !ok {
+		return svgGradCoord{}, false
+	}
+	return svgGradCoord{v: f, pct: pct}, true
+}
+
+func parseSVGStops(node *svgNode, defs map[string]*svgNode, depth int) []svgStop {
+	if node == nil || depth > 4 {
+		return nil
+	}
+	var out []svgStop
+	for _, ch := range node.children {
+		if ch.tagLower() != "stop" {
+			continue
+		}
+		sc, ok := svgOwnProp(ch, "stop-color")
+		if !ok || strings.TrimSpace(sc) == "" {
+			sc = "#000000"
+		}
+		c, ok := parseSVGColor(sc, defs, depth+1)
+		if !ok {
+			c = rgba{0, 0, 0, 255}
+		}
+		op := 1.0
+		if v, ok := svgOwnProp(ch, "stop-opacity"); ok {
+			if f, ok2 := parseSVGUnitFloat(v); ok2 {
+				op = clampF(f, 0, 1)
+			}
+		}
+		c.a = uint8(clampInt(int(math.Round(float64(c.a)*op)), 0, 255))
+		off := 0.0
+		if v, ok := svgOwnProp(ch, "offset"); ok {
+			if f, ok2 := parseSVGUnitFloat(v); ok2 {
+				off = clampF(f, 0, 1)
+			}
+		}
+		if len(out) > 0 && off < out[len(out)-1].offset {
+			off = out[len(out)-1].offset
+		}
+		out = append(out, svgStop{offset: off, c: c})
+	}
+	if len(out) == 0 && defs != nil {
+		ref := node.get("href")
+		if ref == "" {
+			ref = node.get("xlink:href")
+		}
+		if id := strings.TrimPrefix(strings.TrimSpace(ref), "#"); id != "" {
+			if parent, ok := defs[id]; ok && parent != node {
+				out = parseSVGStops(parent, defs, depth+1)
+			}
+		}
+	}
+	return out
+}
+
+func parseSVGGradient(node *svgNode, defs map[string]*svgNode, depth int) (*svgGradient, bool) {
+	if node == nil {
+		return nil, false
+	}
+	g := &svgGradient{transform: matIdentity}
+	if strings.EqualFold(strings.TrimSpace(node.get("gradientunits")), "userSpaceOnUse") {
+		g.userSpace = true
+	}
+	switch strings.ToLower(strings.TrimSpace(node.get("spreadmethod"))) {
+	case "reflect":
+		g.spread = 1
+	case "repeat":
+		g.spread = 2
+	}
+	if tr := strings.TrimSpace(node.get("gradienttransform")); tr != "" {
+		g.transform = parseSVGTransform(tr)
+	}
+	g.stops = parseSVGStops(node, defs, depth)
+	coord := func(key string, dv float64, dpct bool) svgGradCoord {
+		if c, ok := parseSVGGradCoord(node.attrs, key); ok {
+			return c
+		}
+		return svgGradCoord{v: dv, pct: dpct}
+	}
+	switch node.tagLower() {
+	case "lineargradient":
+		g.x1 = coord("x1", 0, true)
+		g.y1 = coord("y1", 0, true)
+		g.x2 = coord("x2", 100, true)
+		g.y2 = coord("y2", 0, true)
+	case "radialgradient":
+		g.radial = true
+		g.cx = coord("cx", 50, true)
+		g.cy = coord("cy", 50, true)
+		g.r = coord("r", 50, true)
+		if c, ok := parseSVGGradCoord(node.attrs, "fx"); ok {
+			g.fx = c
+		} else {
+			g.fx = g.cx
+		}
+		if c, ok := parseSVGGradCoord(node.attrs, "fy"); ok {
+			g.fy = c
+		} else {
+			g.fy = g.cy
+		}
+	default:
+		return nil, false
+	}
+	return g, true
+}
+
+func parseSVGPaint(value string, defs map[string]*svgNode, depth int) (svgPaint, bool) {
+	raw := strings.TrimSpace(value)
+	if raw == "" {
+		return svgPaint{}, false
+	}
+	low := strings.ToLower(raw)
+	if low == "none" {
+		return svgPaint{}, false
+	}
+	if strings.HasPrefix(low, "url(") {
+		if m := svgURLRefRe.FindStringSubmatch(raw); m != nil && defs != nil && depth < 4 {
+			if node, ok := defs[m[1]]; ok {
+				if g, ok := parseSVGGradient(node, defs, depth+1); ok && len(g.stops) > 0 {
+					return svgPaint{grad: g}, true
+				}
+			}
+		}
+		if c, ok := parseSVGColor(raw, defs, depth); ok {
+			return svgPaint{c: c}, true
+		}
+		return svgPaint{}, false
+	}
+	if c, ok := parseSVGColor(raw, defs, depth); ok {
+		return svgPaint{c: c}, true
+	}
+	return svgPaint{}, false
+}
+
+type svgGradEval struct {
+	radial         bool
+	spread         int
+	x1, y1, x2, y2 float64
+	cx, cy, r      float64
+	fx, fy         float64
+	stops          []svgStop
+	inv            mat
+}
+
+func svgSubpathsBBox(subpaths []polygon) (bx, by, bw, bh float64, ok bool) {
+	first := true
+	var minx, miny, maxx, maxy float64
+	for _, sp := range subpaths {
+		for _, p := range sp {
+			if first {
+				minx, maxx, miny, maxy = p.x, p.x, p.y, p.y
+				first = false
+				continue
+			}
+			if p.x < minx {
+				minx = p.x
+			}
+			if p.x > maxx {
+				maxx = p.x
+			}
+			if p.y < miny {
+				miny = p.y
+			}
+			if p.y > maxy {
+				maxy = p.y
+			}
+		}
+	}
+	if first {
+		return 0, 0, 0, 0, false
+	}
+	return minx, miny, maxx - minx, maxy - miny, true
+}
+
+func matInvert(m mat) (mat, bool) {
+	det := m[0]*m[3] - m[1]*m[2]
+	if math.Abs(det) < 1e-12 {
+		return mat{}, false
+	}
+	a := m[3] / det
+	b := -m[1] / det
+	c := -m[2] / det
+	d := m[0] / det
+	e := -(a*m[4] + c*m[5])
+	f := -(b*m[4] + d*m[5])
+	return mat{a, b, c, d, e, f}, true
+}
+
+func svgResolveGradient(g *svgGradient, subpaths []polygon, local mat) (*svgGradEval, bool) {
+	if g == nil || len(g.stops) == 0 {
+		return nil, false
+	}
+	bx, by, bw, bh, ok := svgSubpathsBBox(subpaths)
+	if !ok {
+		return nil, false
+	}
+	if bw <= 1e-9 {
+		bw = 1
+	}
+	if bh <= 1e-9 {
+		bh = 1
+	}
+	coord := func(c svgGradCoord, dim float64) float64 {
+		if g.userSpace {
+			if c.pct {
+				return c.v / 100 * dim
+			}
+			return c.v
+		}
+		if c.pct {
+			return c.v / 100
+		}
+		return c.v
+	}
+	ev := &svgGradEval{radial: g.radial, spread: g.spread, stops: g.stops}
+	if g.radial {
+		ev.cx = coord(g.cx, bw)
+		ev.cy = coord(g.cy, bh)
+		ev.r = coord(g.r, math.Max(bw, bh))
+		ev.fx = coord(g.fx, bw)
+		ev.fy = coord(g.fy, bh)
+	} else {
+		ev.x1 = coord(g.x1, bw)
+		ev.y1 = coord(g.y1, bh)
+		ev.x2 = coord(g.x2, bw)
+		ev.y2 = coord(g.y2, bh)
+	}
+	var gradToCanvas mat
+	if g.userSpace {
+		gradToCanvas = matMul(local, g.transform)
+	} else {
+		bboxMat := mat{bw, 0, 0, bh, bx, by}
+		gradToCanvas = matMul(local, matMul(bboxMat, g.transform))
+	}
+	inv, ok := matInvert(gradToCanvas)
+	if !ok {
+		return nil, false
+	}
+	ev.inv = inv
+	return ev, true
+}
+
+func (g *svgGradEval) colorAt(gx, gy float64) rgba {
+	var t float64
+	if g.radial {
+		if g.r <= 1e-9 {
+			t = 0
+		} else {
+			dx, dy := gx-g.fx, gy-g.fy
+			ddx, ddy := g.cx-g.fx, g.cy-g.fy
+			qa := ddx*ddx + ddy*ddy - g.r*g.r
+			qb := -2 * (dx*ddx + dy*ddy)
+			qc := dx*dx + dy*dy
+			if math.Abs(qa) < 1e-9 {
+				if math.Abs(qb) > 1e-9 {
+					t = -qc / qb
+				}
+			} else {
+				disc := qb*qb - 4*qa*qc
+				if disc >= 0 {
+					sq := math.Sqrt(disc)
+					r1 := (-qb - sq) / (2 * qa)
+					r2 := (-qb + sq) / (2 * qa)
+					switch {
+					case r1 >= 0 && r2 >= 0:
+						t = math.Min(r1, r2)
+					case r1 >= 0:
+						t = r1
+					case r2 >= 0:
+						t = r2
+					}
+				}
+			}
+		}
+	} else {
+		dx, dy := g.x2-g.x1, g.y2-g.y1
+		den := dx*dx + dy*dy
+		if den > 1e-12 {
+			t = ((gx-g.x1)*dx + (gy-g.y1)*dy) / den
+		}
+	}
+	switch g.spread {
+	case 1:
+		if t < 0 || t > 1 {
+			t = math.Mod(t, 2)
+			if t < 0 {
+				t = -t
+			}
+			if t > 1 {
+				t = 2 - t
+			}
+		}
+	case 2:
+		t -= math.Floor(t)
+	default:
+		t = clampF(t, 0, 1)
+	}
+	if len(g.stops) == 1 || t <= g.stops[0].offset {
+		return g.stops[0].c
+	}
+	for i := 1; i < len(g.stops); i++ {
+		if t <= g.stops[i].offset {
+			a, b := g.stops[i-1], g.stops[i]
+			f := 0.0
+			if b.offset > a.offset {
+				f = (t - a.offset) / (b.offset - a.offset)
+			}
+			lerp := func(x, y uint8) uint8 {
+				return uint8(math.Round(float64(x) + (float64(y)-float64(x))*f))
+			}
+			return rgba{lerp(a.c.r, b.c.r), lerp(a.c.g, b.c.g), lerp(a.c.b, b.c.b), lerp(a.c.a, b.c.a)}
+		}
+	}
+	return g.stops[len(g.stops)-1].c
+}
+
+func pasteGradientMask(canvas *image.NRGBA, g *svgGradEval, mask []uint8, w, h int, alphaScale float64) {
+	cw, ch := canvas.Bounds().Dx(), canvas.Bounds().Dy()
+	if w > cw {
+		w = cw
+	}
+	if h > ch {
+		h = ch
+	}
+	if g == nil || alphaScale <= 0 {
+		return
+	}
+	for y := 0; y < h; y++ {
+		cy := float64(y) + 0.5
+		row := y * w
+		for x := 0; x < w; x++ {
+			m := mask[row+x]
+			if m == 0 {
+				continue
+			}
+			cx := float64(x) + 0.5
+			gx := g.inv[0]*cx + g.inv[2]*cy + g.inv[4]
+			gy := g.inv[1]*cx + g.inv[3]*cy + g.inv[5]
+			c := g.colorAt(gx, gy)
+			if c.a == 0 {
+				continue
+			}
+			a := int(math.Round(float64(m) * float64(c.a) / 255.0 * alphaScale))
+			if a <= 0 {
+				continue
+			}
+			if a > 255 {
+				a = 255
+			}
+			di := (y*cw + x) * 4
+			blendPixel(canvas.Pix[di:di+4], c.r, c.g, c.b, uint8(a))
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -576,32 +1006,60 @@ func renderSVGNodes(canvas *image.NRGBA, nodes []*svgNode, m mat, scale float64,
 		if opacity <= 0 {
 			continue
 		}
-		if fill, okFill := parseSVGColor(st["fill"], defs, 0); okFill && closed {
+		if paint, okPaint := parseSVGPaint(st["fill"], defs, 0); okPaint && closed {
 			fo, okFo := numOpt(st, "fill-opacity")
 			if !okFo {
 				fo = 1.0
 			}
 			fo = clampF(fo, 0, 1) * opacity
-			alpha := int(math.Round(float64(fill.a) * fo))
-			if alpha > 0 {
-				mask := fillMaskDepth(w, h, polys, uint8(alpha))
-				if maskHasContent(mask) {
-					pasteSolidMask(canvas, fill.r, fill.g, fill.b, mask, w, h, 1.0)
+			if fo > 0 {
+				if paint.grad != nil {
+					mask := fillMaskDepth(w, h, polys, 255)
+					if maskHasContent(mask) {
+						if ge, ok := svgResolveGradient(paint.grad, subpaths, local); ok {
+							pasteGradientMask(canvas, ge, mask, w, h, fo)
+						} else {
+							c := paint.grad.firstColor()
+							pasteSolidMask(canvas, c.r, c.g, c.b, mask, w, h, fo*float64(c.a)/255.0)
+						}
+					}
+				} else {
+					alpha := int(math.Round(float64(paint.c.a) * fo))
+					if alpha > 0 {
+						mask := fillMaskDepth(w, h, polys, uint8(clampInt(alpha, 0, 255)))
+						if maskHasContent(mask) {
+							pasteSolidMask(canvas, paint.c.r, paint.c.g, paint.c.b, mask, w, h, 1.0)
+						}
+					}
 				}
 			}
 		}
-		if stroke, okStroke := parseSVGColor(st["stroke"], defs, 0); okStroke {
+		if paint, okPaint := parseSVGPaint(st["stroke"], defs, 0); okPaint {
 			so, okSo := numOpt(st, "stroke-opacity")
 			if !okSo {
 				so = 1.0
 			}
 			so = clampF(so, 0, 1) * opacity
-			alpha := int(math.Round(float64(stroke.a) * so))
 			widthF := numAttr(st, "stroke-width", 1.0) * scale
 			width := maxInt(1, int(math.Round(widthF)))
-			if alpha > 0 {
-				smask := strokeMask(w, h, polys, width, closed)
-				pasteSolidMask(canvas, stroke.r, stroke.g, stroke.b, smask, w, h, float64(alpha)/255.0)
+			if so > 0 {
+				if paint.grad != nil {
+					smask := strokeMask(w, h, polys, width, closed)
+					if maskHasContent(smask) {
+						if ge, ok := svgResolveGradient(paint.grad, subpaths, local); ok {
+							pasteGradientMask(canvas, ge, smask, w, h, so)
+						} else {
+							c := paint.grad.firstColor()
+							pasteSolidMask(canvas, c.r, c.g, c.b, smask, w, h, so*float64(c.a)/255.0)
+						}
+					}
+				} else {
+					alpha := int(math.Round(float64(paint.c.a) * so))
+					if alpha > 0 {
+						smask := strokeMask(w, h, polys, width, closed)
+						pasteSolidMask(canvas, paint.c.r, paint.c.g, paint.c.b, smask, w, h, float64(alpha)/255.0)
+					}
+				}
 			}
 		}
 	}

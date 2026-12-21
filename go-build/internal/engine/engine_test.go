@@ -128,6 +128,49 @@ func TestSVGExtract(t *testing.T) {
 	}
 }
 
+func TestSVGGradientColors(t *testing.T) {
+	src := `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+<defs>
+<linearGradient id="caseGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#FF0000"/>
+<stop offset="100%" stop-color="#0000FF"/>
+</linearGradient>
+</defs>
+<rect width="80" height="80" fill="url(#caseGrad)"/>
+</svg>`
+	img, err := RenderSVGText(src, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := img.NRGBAAt(40, 4)
+	bottom := img.NRGBAAt(40, 76)
+	if top.R < 200 || top.B > 60 {
+		t.Fatalf("gradient top mismatch: %+v", top)
+	}
+	if bottom.B < 200 || bottom.R > 60 {
+		t.Fatalf("gradient bottom mismatch: %+v", bottom)
+	}
+
+	fade := `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+<defs>
+<linearGradient id="fadeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+<stop offset="0%" stop-color="#00FF00" stop-opacity="0.8"/>
+<stop offset="100%" stop-color="#00FF00" stop-opacity="0.2"/>
+</linearGradient>
+</defs>
+<rect width="80" height="80" fill="url(#fadeGrad)"/>
+</svg>`
+	fimg, err := RenderSVGText(fade, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aTop := int(fimg.NRGBAAt(40, 10).A)
+	aBottom := int(fimg.NRGBAAt(40, 70).A)
+	if aTop < 170 || aTop > 205 || aBottom < 55 || aBottom > 90 || aTop <= aBottom {
+		t.Fatalf("stop-opacity mismatch: top=%d bottom=%d", aTop, aBottom)
+	}
+}
+
 func TestSVGZAndBytes(t *testing.T) {
 	dir := fixtureDir(t)
 	data, err := os.ReadFile(filepath.Join(dir, "demo_wide.svg"))
